@@ -145,6 +145,28 @@ dl{margin:.8rem 0}
 dt{font-size:.85rem;color:var(--tinta-suave);margin-top:.6rem}
 dd{margin:0;font-weight:700}
 
+/* mídia dos cartões */
+a.bt{display:flex;align-items:center;justify-content:center;text-decoration:none}
+.midias{margin-top:.9rem}
+.midia{margin:.9rem 0 0;padding:0}
+.midia figcaption{margin:.35rem 0;font-size:.95rem;font-weight:400;line-height:1.35;color:var(--tinta-suave)}
+.midia .bt{margin:.3rem 0}
+.ficha.resposta .perg.com-midia{margin-bottom:0;padding-bottom:0;border-bottom:0}
+.ficha.resposta .da-perg{margin:0 0 .8rem;padding-bottom:.7rem;border-bottom:1px dashed var(--linha)}
+.img-espera{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.3rem;min-height:6rem;margin:0 auto;padding:.5rem;border:1px dashed var(--linha);border-radius:.5rem;color:var(--tinta-suave);font-size:.95rem;font-weight:400;text-align:center}
+.img-bt{display:block;width:100%;margin:0;padding:0;border:1px solid var(--linha);border-radius:.5rem;background:var(--papel);overflow:hidden;cursor:zoom-in}
+.img-bt img{display:block;max-width:100%;height:auto;margin:0 auto}
+.img-bt span{display:block;padding:.3rem .5rem;border-top:1px solid var(--linha);font-size:.85rem;font-weight:400;color:var(--azul)}
+.som audio{display:block;width:100%;margin:.3rem 0}
+.quadro{position:relative;padding-top:56.25%;margin:.3rem 0;background:#000;border-radius:.5rem;overflow:hidden}
+.quadro iframe{position:absolute;top:0;left:0;width:100%;height:100%;border:0}
+.sobre{position:fixed;top:0;right:0;bottom:0;left:0;z-index:60;display:flex;flex-direction:column;background:var(--azul-escuro)}
+.sobre-topo{display:flex;align-items:center;justify-content:space-between;gap:.8rem;padding:.5rem .8rem;color:#fff;font-size:.9rem;line-height:1.3}
+.sobre-topo button{flex:none;min-height:2.8rem;padding:.4rem 1.1rem;border:0;border-radius:.5rem;background:#fff;color:var(--azul-escuro);font-weight:700;font-size:1.05rem;cursor:pointer}
+.zoom{flex:1;overflow:auto;-webkit-overflow-scrolling:touch;background:#fff}
+.zoom img{display:block;max-width:100%;height:auto;margin:0 auto;cursor:zoom-in}
+.zoom.maior img{max-width:none;cursor:zoom-out}
+
 /* administração */
 .abas{display:flex;flex-wrap:wrap;gap:.3rem;border-bottom:2px solid var(--azul);margin:.4rem 0 1rem}
 .abas button{border:0;background:transparent;padding:.55rem .9rem;border-radius:.5rem .5rem 0 0;cursor:pointer;font-size:1rem}
@@ -184,7 +206,7 @@ dialog::backdrop{background:rgba(16,38,59,.55)}
   @page{size:A4;margin:16mm 14mm}
   html,html.grande{font-size:11pt}
   body{background:#fff}
-  .topo,.nao-imprime{display:none!important}
+  .topo,.nao-imprime,.sobre{display:none!important}
   #app,#app.largo{max-width:none;padding:0}
   .comp,.rel,.bloco{border:0;padding:0}
   .tab th,.tab td{font-size:8.5pt;padding:2.5pt 4pt}
@@ -219,7 +241,7 @@ if (!Element.prototype.replaceChildren) {
 const app = document.getElementById('app');
 const topoAcoes = document.getElementById('topo-acoes');
 const S = { token: null, nome: null, adm: null, admNome: null, admMes: null, admAba: null,
-            pessoas: null, curso: null, quiz: null, resp: null, rev: null, onKey: null, voltar: null, timers: [] };
+            pessoas: null, curso: null, quiz: null, resp: null, rev: null, onKey: null, voltar: null, fechaSobre: null, timers: [] };
 
 // ------------------------------------------------------------------ utilidades
 const mem = {
@@ -295,9 +317,9 @@ function regua(n, min) {
 }
 
 class Erro extends Error { constructor(cod) { super(cod); this.cod = cod; } }
-async function rpc(fn, args) {
+async function rpc(fn, args, espera) {
   const ctl = new AbortController();
-  const t = setTimeout(() => ctl.abort(), 25000);
+  const t = setTimeout(() => ctl.abort(), espera || 25000);
   let r;
   try {
     r = await fetch(CFG.url + '/rest/v1/rpc/' + fn, {
@@ -320,7 +342,7 @@ function textoErro(e) {
   if (c === 'CURSO') return 'Esta capacitação não está mais disponível.';
   if (c === 'ANIVERSARIO') return 'Data inválida. Use dia e mês, por exemplo 06/01.';
   if (c === 'DADOS') return 'Confira os dados preenchidos.';
-  if (c === 'INCOMPLETO') return 'O curso ainda não tem cartões e questões suficientes para ser publicado.';
+  if (c === 'INCOMPLETO') return 'O curso ainda não pode ir ao ar: faltam cartões, perguntas ou o arquivo de alguma imagem ou áudio.';
   return 'Não deu certo agora. Tente de novo em instantes.';
 }
 async function ocupa(btn, fn) {
@@ -335,6 +357,7 @@ let falando = false;
 function parar() { try { if ('speechSynthesis' in window) speechSynthesis.cancel(); } catch (e) {} falando = false; }
 function ouvir(texto, btn) {
   if (falando) { parar(); btn.textContent = 'Ouvir'; return; }
+  calaMidia();
   try {
     const u = new SpeechSynthesisUtterance(texto);
     u.lang = 'pt-BR'; u.rate = 0.92;
@@ -359,7 +382,9 @@ function topo() {
 }
 function mostra(opts, ...nos) {
   S.timers.forEach(clearTimeout); S.timers = [];
-  parar();
+  parar(); calaMidia();
+  if (S.fechaSobre) S.fechaSobre();
+  document.querySelectorAll('dialog[open]').forEach(d => { try { d.close(); } catch (e) {} });
   S.onKey = opts.onKey || null;
   S.voltar = opts.voltar || null;
   app.className = opts.largo ? 'largo' : '';
@@ -391,6 +416,7 @@ function sairLocal(aviso) {
   S.token = S.adm = S.nome = S.admNome = null;
   S.curso = S.quiz = S.resp = S.rev = null;
   S.pessoas = null;            // recarrega a lista de nomes: pode ter mudado
+  limpaMidias();
   mem.set('cap_s', null); mem.set('cap_a', null);
   clearTimeout(ocioso);
   vEntrar(aviso);
@@ -525,10 +551,173 @@ async function vInicio() {
     h('button', { type: 'button', class: 'bt sec', onclick: () => sair() }, 'Sair'));
 }
 
+// ------------------------------------------------------------------ mídia dos cartões (imagem, áudio, vídeo e link)
+// Imagem e áudio ficam no banco e chegam por função que confere a sessão; a página guarda cada um só enquanto está aberta.
+// Vídeo e link são endereços: o vídeo do YouTube ou do Google Drive aparece dentro do cartão, os demais abrem em outra janela.
+const MID = new Map();          // id da mídia -> promessa do endereço local (blob)
+const TIPO_MIDIA = { imagem: 'Imagem', audio: 'Áudio', video: 'Vídeo', link: 'Link' };
+const seguro = u => /^https:\/\/[^\s]+$/.test(u || '');
+const tempo = s => s < 60 ? s + ' segundos' : Math.floor(s / 60) + ' min' + (s % 60 ? ' e ' + (s % 60) + ' s' : '');
+function limpaMidias() { MID.forEach(p => p.then(u => URL.revokeObjectURL(u)).catch(() => {})); MID.clear(); }
+function calaMidia(raiz) { (raiz || document).querySelectorAll('audio').forEach(a => { try { a.pause(); } catch (e) {} }); }
+function b64blob(b64, mime) {
+  const bin = atob(b64), u = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  return new Blob([u], { type: mime });
+}
+function pegaMidia(m, adm) {
+  if (!MID.has(m.id)) {
+    const p = rpc(adm ? 'cap_adm_midia' : 'cap_midia', { p_token: adm ? S.adm : S.token, p_midia: m.id }, 90000)
+      .then(r => URL.createObjectURL(b64blob(r.dados, r.mime)));
+    MID.set(m.id, p);
+    p.catch(() => { if (MID.get(m.id) === p) MID.delete(m.id); });
+  }
+  return MID.get(m.id);
+}
+function falhaMidia(e, adm) {     // devolve o complemento do aviso; se a sessão acabou, sai
+  if (e && e.cod === 'SESSAO') { sairLocal(adm ? 'A sessão da administração terminou. Entre de novo.' : 'Sua sessão terminou. Entre de novo.'); return ''; }
+  return e && e.cod === 'REDE' ? ' Confira o sinal da internet.' : '';
+}
+function ampliar(url, m, quem) {
+  const img = h('img', { src: url, alt: m.descricao });
+  const area = h('div', { class: 'zoom' }, img);
+  const dica = h('span', null, 'Toque na imagem para aumentar.');
+  const bt = h('button', { type: 'button' }, 'Fechar');
+  const sobre = h('div', { class: 'sobre', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Imagem ampliada' }, h('div', { class: 'sobre-topo' }, dica, bt), area);
+  const tecla = e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); fecha(); } };
+  function fecha() {
+    sobre.remove();
+    document.removeEventListener('keydown', tecla, true);
+    document.documentElement.style.overflow = '';
+    if (S.fechaSobre === fecha) S.fechaSobre = null;
+    if (quem && quem.isConnected) try { quem.focus({ preventScroll: true }); } catch (e) {}
+  }
+  function tamanho(maior) {
+    area.classList.toggle('maior', maior);
+    img.style.width = maior ? Math.round(Math.min(Math.max(img.naturalWidth, area.clientWidth * 1.6), area.clientWidth * 2.2)) + 'px' : '';
+    dica.textContent = maior ? 'Arraste para ver o resto. Toque na imagem para ver inteira.' : 'Toque na imagem para aumentar.';
+  }
+  img.addEventListener('click', () => tamanho(!area.classList.contains('maior')));
+  bt.addEventListener('click', fecha);
+  document.addEventListener('keydown', tecla, true);
+  document.documentElement.style.overflow = 'hidden';
+  if (S.fechaSobre) S.fechaSobre();
+  S.fechaSobre = fecha;
+  const noCartao = quem ? quem.getBoundingClientRect().width : 0;
+  (document.querySelector('dialog[open]') || document.body).append(sobre);      // dentro do diálogo aberto, para ficar por cima dele
+  try { bt.focus(); } catch (e) {}
+  // No celular a imagem já ocupa quase toda a largura da tela dentro do cartão: abrir do mesmo tamanho não ajudaria.
+  // Nesse caso ela já abre aumentada, e o toque alterna entre aumentada e inteira.
+  const abre = () => { if (sobre.isConnected && noCartao && area.clientWidth < noCartao * 1.4 && img.naturalWidth > area.clientWidth * 1.2) tamanho(true); };
+  if (img.complete && img.naturalWidth) abre(); else img.addEventListener('load', abre, { once: true });
+}
+function midiaImagem(m, adm) {
+  const caixa = h('div', { class: 'img' });
+  const espera = (...nos) => h('div', { class: 'img-espera', style: m.largura && m.altura ? `aspect-ratio:${m.largura}/${m.altura};max-width:${m.largura}px` : null }, nos);
+  async function carrega() {
+    poe(caixa, espera('Carregando a imagem...'));
+    let url;
+    try { url = await pegaMidia(m, adm); }
+    catch (e) {
+      const t = falhaMidia(e, adm);
+      if (caixa.isConnected) poe(caixa, espera(h('span', null, 'A imagem não carregou.' + t), h('button', { type: 'button', class: 'link', onclick: carrega }, 'Tentar de novo')));
+      return;
+    }
+    if (!caixa.isConnected) return;
+    const bt = h('button', { type: 'button', class: 'img-bt', 'aria-label': 'Ampliar a imagem. ' + m.descricao },
+      h('img', { src: url, alt: m.descricao, width: m.largura, height: m.altura }),
+      h('span', { 'aria-hidden': 'true' }, 'Toque na imagem para ampliar'));
+    bt.addEventListener('click', () => ampliar(url, m, bt));
+    poe(caixa, bt);
+  }
+  if (adm && 'IntersectionObserver' in window) {
+    // no painel o curso inteiro fica em uma tela só: cada imagem carrega quando chega perto de aparecer
+    poe(caixa, espera('Imagem'));
+    const io = new IntersectionObserver(es => { if (es.some(x => x.isIntersecting)) { io.disconnect(); carrega(); } }, { rootMargin: '300px' });
+    io.observe(caixa);
+  } else carrega();
+  return caixa;
+}
+function midiaAudio(m, adm) {
+  const caixa = h('div', { class: 'som' });
+  const msg = h('p', { class: 'miudo', role: 'status' });
+  const bt = h('button', { type: 'button', class: 'bt sec fino' }, 'Tocar o áudio' + (m.duracao ? ' (' + tempo(m.duracao) + ')' : ''));
+  bt.addEventListener('click', () => ocupa(bt, async () => {
+    msg.textContent = '';
+    let url;
+    try { url = await pegaMidia(m, adm); }
+    catch (e) { const t = falhaMidia(e, adm); if (caixa.isConnected) msg.textContent = 'O áudio não carregou.' + t + ' Tente de novo.'; return; }
+    if (!caixa.isConnected) return;
+    parar(); calaMidia();
+    const a = h('audio', { controls: true, src: url, preload: 'auto', 'aria-label': m.descricao });
+    poe(caixa, a, msg);
+    try { await a.play(); } catch (e) { msg.textContent = 'Toque no botão de tocar para ouvir.'; }
+  }));
+  poe(caixa, bt, msg);
+  return caixa;
+}
+function vidEmbed(url) {      // endereço para mostrar o vídeo dentro do cartão (YouTube ou Google Drive); null = abre em outra janela
+  let u;
+  try { u = new URL(url); } catch (e) { return null; }
+  const host = u.hostname.replace(/^(www|m|music)\./, ''), p = u.pathname.split('/').filter(Boolean);
+  const seg = v => { if (!v) return 0; if (/^\d+s?$/.test(v)) return parseInt(v, 10); const x = v.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/); return x ? (+x[1] || 0) * 3600 + (+x[2] || 0) * 60 + (+x[3] || 0) : 0; };
+  let id = null;
+  if (host === 'youtu.be') id = p[0];
+  else if (host === 'youtube.com' || host === 'youtube-nocookie.com') id = p[0] === 'watch' ? u.searchParams.get('v') : ['embed', 'shorts', 'live', 'v'].includes(p[0]) ? p[1] : null;
+  if (id && /^[\w-]{6,20}$/.test(id)) {
+    const t = seg(u.searchParams.get('t') || u.searchParams.get('start'));
+    return 'https://www.youtube-nocookie.com/embed/' + id + '?rel=0&playsinline=1&autoplay=1' + (t > 0 ? '&start=' + t : '');
+  }
+  if (host === 'drive.google.com') {
+    const d = p[0] === 'file' && p[1] === 'd' ? p[2] : u.searchParams.get('id');
+    if (d && /^[\w-]{10,}$/.test(d)) return 'https://drive.google.com/file/d/' + d + '/preview';
+  }
+  return null;
+}
+function midiaVideo(m) {
+  if (!seguro(m.url)) return null;
+  const emb = vidEmbed(m.url);
+  const fora = txt => h('a', { class: emb ? 'link' : 'bt sec fino', href: m.url, target: '_blank', rel: 'noopener noreferrer' }, txt);
+  if (!emb) return h('div', { class: 'vid' }, fora('Assistir ao vídeo'), h('p', { class: 'miudo' }, 'Abre em outra janela.'));
+  const caixa = h('div', { class: 'vid' });
+  poe(caixa, h('button', { type: 'button', class: 'bt sec fino', onclick: () => {
+    parar(); calaMidia();
+    poe(caixa,
+      h('div', { class: 'quadro' }, h('iframe', { src: emb, title: m.descricao, allowfullscreen: true, referrerpolicy: 'strict-origin-when-cross-origin',
+        allow: 'accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture; fullscreen' })),
+      fora('O vídeo não abriu? Veja em outra janela'));
+  } }, 'Assistir ao vídeo'));
+  return caixa;
+}
+const midiaLink = m => seguro(m.url) ? h('div', { class: 'elo' },
+  h('a', { class: 'bt sec fino', href: m.url, target: '_blank', rel: 'noopener noreferrer', title: m.descricao }, m.legenda || 'Abrir o material'),
+  h('p', { class: 'miudo' }, 'Abre em outra janela.')) : null;
+// As mídias de um lado do cartão ("frente" = pergunta, "verso" = resposta). No painel (adm) cada uma vem com a descrição e o estado.
+function midias(c, lado, adm, classe) {
+  const l = (c.midias || []).filter(m => m.lado === lado);
+  if (!l.length) return null;
+  return h('div', { class: 'midias' + (classe ? ' ' + classe : '') }, l.map(m => {
+    const legenda = m.legenda && m.tipo !== 'link' ? h('figcaption', null, m.legenda) : null;
+    const corpo = !m.pronto
+      ? h('p', { class: adm ? 'alerta' : 'miudo' }, adm ? 'Arquivo ainda não enviado.' : (m.tipo === 'imagem' ? 'A imagem' : 'O áudio') + ' deste cartão ainda não está disponível.')
+      : m.tipo === 'imagem' ? midiaImagem(m, adm) : m.tipo === 'audio' ? midiaAudio(m, adm) : m.tipo === 'video' ? midiaVideo(m) : midiaLink(m);
+    return h('figure', { class: 'midia m-' + m.tipo },
+      adm ? h('p', { class: 'miudo' }, `${TIPO_MIDIA[m.tipo]} na ${lado === 'frente' ? 'pergunta' : 'resposta'}: ${m.descricao}` + (m.arquivo ? ` (${m.arquivo}, ${Math.max(1, Math.round(m.bytes / 1000))} KB)` : '')) : null,
+      m.tipo === 'imagem' ? [corpo, legenda] : [legenda, corpo],
+      adm && m.url ? h('p', { class: 'miudo', style: 'overflow-wrap:anywhere' }, m.url) : null);
+  }));
+}
+// Texto para a leitura em voz alta: o do cartão e a descrição das imagens
+const fala = (c, lados) => lados.map(l => c[l] + (c.midias || []).filter(m => m.lado === l && m.tipo === 'imagem').map(m => ' Imagem: ' + m.descricao).join('')).join(' ');
+
 // ------------------------------------------------------------------ cartões
-const fichaResposta = c => h('article', { class: 'ficha resposta vira' }, h('span', { class: 'aba' }, 'Resposta'),
-  h('p', { class: 'perg' }, c.frente), h('p', { class: 'txt' }, c.verso),
-  c.fonte ? h('p', { class: 'fonte' }, 'Fonte: ' + c.fonte) : null);
+const fichaResposta = c => {
+  const daPergunta = midias(c, 'frente', false, 'da-perg');
+  return h('article', { class: 'ficha resposta vira' }, h('span', { class: 'aba' }, 'Resposta'),
+    h('p', { class: 'perg' + (daPergunta ? ' com-midia' : '') }, c.frente), daPergunta,
+    h('p', { class: 'txt' }, c.verso), midias(c, 'verso'),
+    c.fonte ? h('p', { class: 'fonte' }, 'Fonte: ' + c.fonte) : null);
+};
 async function vCurso(id) {
   let d;
   try { d = await frpc('cap_abrir', { p_curso: id }); } catch (e) { return erroFluxo(e, () => vInicio()); }
@@ -552,9 +741,9 @@ function vCartao(i, virado) {
   if (!virado) {
     return mostra({ voltar },
       cab, passos,
-      h('article', { class: 'ficha vira' }, h('span', { class: 'aba' }, 'Pergunta'), h('p', { class: 'txt' }, c.frente)),
+      h('article', { class: 'ficha vira' }, h('span', { class: 'aba' }, 'Pergunta'), h('p', { class: 'txt' }, c.frente), midias(c, 'frente')),
       h('button', { type: 'button', class: 'bt', 'data-foco': true, onclick: () => vCartao(i, true) }, 'Ver a resposta'),
-      h('div', { class: 'apoio' }, btOuvir(() => c.frente), anterior));
+      h('div', { class: 'apoio' }, btOuvir(() => fala(c, ['frente'])), anterior));
   }
 
   const msg = h('p', { class: 'erro', role: 'alert' });
@@ -578,11 +767,11 @@ function vCartao(i, virado) {
     cab, passos,
     fichaResposta(c),
     msg, prox,
-    h('div', { class: 'apoio' }, btOuvir(() => c.verso), anterior));
+    h('div', { class: 'apoio' }, btOuvir(() => fala(c, ['verso'])), anterior));
 
   if (!visto) {
     const palavras = (c.frente + ' ' + c.verso).trim().split(/\s+/).length;
-    const seg = CFG.espera != null ? CFG.espera : Math.max(4, Math.min(12, Math.round(palavras / 3.2)));
+    const seg = CFG.espera != null ? CFG.espera : Math.max(3, Math.min(11, Math.round(palavras / 3.2) - 1));      // de 3 a 11 segundos, conforme o tamanho do texto
     if (seg > 0) {
       prox.disabled = true;
       prox.classList.add('espera');
@@ -637,7 +826,7 @@ function vReverCartao(i) {
     i < n - 1
       ? h('button', { type: 'button', class: 'bt', 'data-foco': true, onclick: () => vReverCartao(i + 1) }, 'Próximo cartão')
       : h('button', { type: 'button', class: 'bt', 'data-foco': true, onclick: lista }, 'Voltar à lista'),
-    h('div', { class: 'apoio' }, btOuvir(() => c.frente + ' ' + c.verso),
+    h('div', { class: 'apoio' }, btOuvir(() => fala(c, ['frente', 'verso'])),
       i > 0 ? h('button', { type: 'button', class: 'bt sec fino', onclick: () => vReverCartao(i - 1) }, 'Cartão anterior') : null));
 }
 
@@ -1076,12 +1265,14 @@ async function admPessoas() {
 // --- cursos
 async function admCurso(id) {
   const dlg = h('dialog');
-  const fecha = () => { dlg.close(); dlg.remove(); };
+  const cala = () => { calaMidia(dlg); if (S.fechaSobre) S.fechaSobre(); };
+  const fecha = () => { cala(); dlg.close(); dlg.remove(); };
   dlg.append(h('p', { class: 'guia' }, 'Carregando...'));
   document.body.append(dlg); dlg.showModal();
-  dlg.addEventListener('close', () => dlg.remove());
+  dlg.addEventListener('close', () => { cala(); dlg.remove(); });
   let c;
   try { c = await arpc('cap_adm_curso', { p_id: id }); } catch (e) { fecha(); erroAdm(e); return; }
+  const falta = c.cartoes.reduce((n, k) => n + (k.midias || []).filter(m => !m.pronto).length, 0);
   poe(dlg,
     h('h2', { style: 'margin-top:0' }, c.titulo),
     h('p', { class: 'miudo' }, `${mesExt(c.competencia)}. Para: ${c.trilhas.map(t => TRILHA[t]).join(', ')}. Carga horária: ${c.carga_horaria_min} minutos. Para passar: ${Math.ceil(c.n_questoes * c.nota_minima / 100)} de ${c.n_questoes} acertos (${c.nota_minima}%). ${c.n_questoes} perguntas por tentativa, sorteadas de ${c.questoes.length}.`),
@@ -1090,7 +1281,9 @@ async function admCurso(id) {
     h('p', null, h('strong', null, 'Texto-base: '), c.fonte),
     h('p', null, h('strong', null, 'Responsável técnico: '), c.resp_nome + (c.resp2_nome ? '. Autoria do conteúdo: ' + c.resp2_nome : '')),
     h('h2', null, `Cartões (${c.cartoes.length})`),
-    c.cartoes.map(k => h('div', { class: 'rev' }, h('p', { class: 'rev-q' }, `${k.ordem}. ${k.frente}`), h('p', { class: 'quebra' }, k.verso),
+    falta ? h('p', { class: 'aviso' }, falta === 1 ? 'Falta enviar 1 arquivo de imagem ou áudio deste curso.' : `Falta enviar ${falta} arquivos de imagem ou áudio deste curso.`) : null,
+    c.cartoes.map(k => h('div', { class: 'rev' }, h('p', { class: 'rev-q' }, `${k.ordem}. ${k.frente}`), midias(k, 'frente', true),
+      h('p', { class: 'quebra' }, k.verso), midias(k, 'verso', true),
       h('p', { class: 'miudo' }, k.fonte ? 'Fonte: ' + k.fonte : 'Sem fonte informada.'))),
     h('h2', null, `Banco de perguntas (${c.questoes.length})`),
     c.questoes.map((q, i) => h('div', { class: 'rev' }, h('p', { class: 'rev-q' }, `${i + 1}. ${q.enunciado}`),
@@ -1117,7 +1310,8 @@ async function admCursos() {
         const prazo = h('input', { type: 'date', class: 'campo mini', style: 'width:9.5rem', value: c.fecha_em, min: c.abre_em, 'aria-label': 'Prazo de ' + c.titulo });
         return h('tr', null,
           h('td', null, mesExt(c.competencia)),
-          h('td', null, c.titulo + (c.teste ? ' (em teste)' : '')),
+          h('td', null, c.titulo + (c.teste ? ' (em teste)' : ''),
+            c.pendentes ? h('div', { class: 'alerta' }, c.pendentes === 1 ? 'Falta 1 arquivo de imagem ou áudio' : `Faltam ${c.pendentes} arquivos de imagem ou áudio`) : null),
           h('td', null, c.trilhas.map(t => TRILHA[t]).join(', ')),
           h('td', null, String(c.n_cartoes)),
           h('td', null, `${c.n_questoes} de ${c.n_banco}`),
@@ -1236,6 +1430,65 @@ async function admSenha() {
     msg, bt);
 }
 
+// ------------------------------------------------------------------ envio de arquivos (manutenção)
+// Tela fora do caminho dos funcionários (endereço do aplicativo terminado em #envio). Não pede senha de propósito:
+// o banco só aceita o arquivo que já foi cadastrado para um curso (confere o conteúdo pelo sha256) e só dentro do prazo de envio.
+const hex = buf => Array.from(new Uint8Array(buf), b => b.toString(16).padStart(2, '0')).join('');
+function b64(buf) {
+  const u = new Uint8Array(buf);
+  let t = '';
+  for (let i = 0; i < u.length; i += 0x8000) t += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
+  return btoa(t);
+}
+const leArquivo = f => f.arrayBuffer ? f.arrayBuffer() : new Promise((ok, falha) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = falha; r.readAsArrayBuffer(f); });
+async function vEnvio() {
+  let pend = [];
+  const resumo = h('p', { class: 'guia', role: 'status', id: 'envio-resumo' }, 'Conferindo...');
+  const lista = h('div', { id: 'envio-lista' });
+  const entrada = h('input', { type: 'file', id: 'arquivos', class: 'campo', multiple: true, disabled: true, accept: '.jpg,.jpeg,.png,.mp3,image/jpeg,image/png,audio/mpeg' });
+  async function confere() {
+    try { pend = await rpc('cap_midias_pendentes'); }
+    catch (e) { resumo.textContent = textoErro(e); return; }
+    const n = new Set(pend.map(x => x.sha256)).size;
+    resumo.textContent = n === 0 ? 'Nenhum arquivo esperado agora.' : n === 1 ? 'O sistema espera 1 arquivo.' : `O sistema espera ${n} arquivos.`;
+    entrada.disabled = n === 0;
+  }
+  entrada.addEventListener('change', async () => {
+    const arqs = Array.from(entrada.files || []);
+    if (!arqs.length) return;
+    entrada.disabled = true;
+    for (const f of arqs) {
+      const li = h('p', { class: 'rev' }, f.name + ': conferindo...');
+      lista.append(li);
+      try {
+        if (f.size > 2100000) { li.textContent = f.name + ': arquivo grande demais.'; continue; }
+        const buf = await leArquivo(f);
+        const sha = hex(await crypto.subtle.digest('SHA-256', buf));
+        const alvo = pend.find(x => x.sha256 === sha && x.bytes === buf.byteLength);
+        if (!alvo) { li.textContent = f.name + ': não é um dos arquivos esperados (ou já foi recebido).'; continue; }
+        li.textContent = f.name + ': enviando...';
+        await rpc('cap_midia_receber', { p_midia: alvo.id, p_dados: b64(buf) }, 180000);
+        li.textContent = f.name + ': recebido.';
+        pend = pend.filter(x => x.sha256 !== sha);
+      } catch (e) {
+        li.textContent = f.name + ': ' + (!(e instanceof Erro) ? 'não deu para ler o arquivo.'
+          : e.cod === 'REDE' ? 'sem internet, ou o envio demorou demais.'
+          : e.cod === 'MIDIA' ? 'já foi recebido, ou o prazo de envio acabou.' : 'o sistema recusou o arquivo.');
+      }
+    }
+    entrada.value = '';
+    await confere();
+  });
+  mostra({},
+    h('h1', null, 'Envio de arquivos'),
+    h('p', { class: 'miudo' }, 'Tela de manutenção. Recebe só os arquivos de imagem e áudio que já foram cadastrados para um curso.'),
+    resumo,
+    h('label', { for: 'arquivos' }, 'Escolha os arquivos'), entrada,
+    lista,
+    h('button', { type: 'button', class: 'bt sec', onclick: () => { try { history.replaceState({ cap: 1 }, '', location.pathname + location.search); } catch (e) {} parte(); } }, 'Ir para o aplicativo'));
+  await confere();
+}
+
 // ------------------------------------------------------------------ partida
 document.addEventListener('keydown', e => { mexeu(); if (S.onKey && !e.target.closest('input, select, textarea')) S.onKey(e); });
 document.addEventListener('click', mexeu, true);
@@ -1243,16 +1496,21 @@ try {
   history.replaceState({ cap: 0 }, '');
   history.pushState({ cap: 1 }, '');
   window.addEventListener('popstate', () => {
+    if (S.fechaSobre) { S.fechaSobre(); history.pushState({ cap: 1 }, ''); return; }
     if (document.querySelector('dialog[open]')) { document.querySelector('dialog[open]').close(); history.pushState({ cap: 1 }, ''); return; }
     if (S.voltar) { history.pushState({ cap: 1 }, ''); S.voltar(); } else history.back();
   });
 } catch (e) {}
 
 if (mem.lget('cap_letra') === 'g') document.documentElement.classList.add('grande');
-const s0 = mem.get('cap_s'), a0 = mem.get('cap_a');
-if (a0 && a0.token) { S.adm = a0.token; S.admNome = a0.nome; mexeu(); carregaNomes().catch(() => {}); vAdm('adesao'); }
-else if (s0 && s0.token) { S.token = s0.token; S.nome = s0.nome; mexeu(); vInicio(); }
-else vEntrar();
+function parte() {
+  const s0 = mem.get('cap_s'), a0 = mem.get('cap_a');
+  if (a0 && a0.token) { S.adm = a0.token; S.admNome = a0.nome; mexeu(); carregaNomes().catch(() => {}); vAdm('adesao'); }
+  else if (s0 && s0.token) { S.token = s0.token; S.nome = s0.nome; mexeu(); vInicio(); }
+  else vEntrar();
+}
+window.addEventListener('hashchange', () => { if (location.hash === '#envio') vEnvio(); });
+if (location.hash === '#envio') vEnvio(); else parte();
 })();
 </script>
 </body>
