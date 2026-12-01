@@ -230,7 +230,8 @@ dialog::backdrop{background:rgba(16,38,59,.55)}
 const CFG = Object.assign({
   url: 'https://cdofbzcykbyyaylvtlks.supabase.co',
   key: 'sb_publishable_U0m9Jvii9BSvE3-yta2D9A_uU2Y98C7',
-  espera: null            // segundos mínimos em cada cartão novo; null = conforme o tamanho do texto
+  espera: null,           // segundos mínimos em cada cartão novo; null = conforme o tamanho do texto
+  esperaMax: 5            // teto dessa espera, em segundos
 }, window.CAP_CFG || {});
 
 // navegadores antigos
@@ -771,7 +772,7 @@ function vCartao(i, virado) {
 
   if (!visto) {
     const palavras = (c.frente + ' ' + c.verso).trim().split(/\s+/).length;
-    const seg = CFG.espera != null ? CFG.espera : Math.max(3, Math.min(11, Math.round(palavras / 3.2) - 1));      // de 3 a 11 segundos, conforme o tamanho do texto
+    const seg = CFG.espera != null ? CFG.espera : Math.min(CFG.esperaMax, Math.max(3, Math.round(palavras / 3.2) - 1));      // de 3 a 5 segundos, conforme o tamanho do texto
     if (seg > 0) {
       prox.disabled = true;
       prox.classList.add('espera');
